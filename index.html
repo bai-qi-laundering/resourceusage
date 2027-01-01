@@ -468,14 +468,26 @@
 
         // ---------- 現場填報：送出前檢查 ----------
         let fieldDataReady = Promise.resolve();
-        function loadFieldData() {
-            fieldDataReady = fetch(`${SCRIPT_URL}?month=${currentQueryMonth}`).then(r => r.json()).then(data => {
-                originalCloudData = {};
-                for (const key in data) originalCloudData[key] = String(data[key]);
-            }).catch(() => { });
+        function prevMonthOf(month) {
+            const [y, m] = month.split('-').map(Number), d = new Date(y, m - 2, 1);
+            return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
         }
-        const cloudVal = key => {
-            const v = originalCloudData[key];
+        function loadFieldData() {
+            const read = month => fetch(`${SCRIPT_URL}?month=${month}`).then(r => r.json()).then(data => {
+                const out = {};
+                for (const key in data) out[key] = String(data[key]);
+                return out;
+            });
+            const prev = prevMonthOf(currentQueryMonth);
+            prevMonthData = {};
+            fieldDataReady = Promise.all([
+                read(currentQueryMonth).then(data => { originalCloudData = data; }).catch(() => { }),
+                // 月初本月的資料還不夠，接著看上個月（2026-09 以前沒有資料）
+                prev < '2026-09' ? null : read(prev).then(data => { prevMonthData = data; }).catch(() => { })
+            ]);
+        }
+        const cloudVal = (key, source = originalCloudData) => {
+            const v = source[key];
             return v === undefined || v.trim() === '' ? null : v.replace(/^'/, '');
         };
         function median(list) { const a = [...list].sort((x, y) => x - y); const k = a.length >> 1; return a.length % 2 ? a[k] : (a[k - 1] + a[k]) / 2; }
@@ -499,13 +511,13 @@
             let use, prev = null, entered = null;
             if (item.type === 'time_3') {
                 const sum = get => { const p = ['low', 'mid', 'high'].map(k => num(get(k))); return p.includes(null) ? null : p.reduce((a, b) => a + b, 0); };
-                use = d => sum(k => cloudVal(`${item.id}_${k}_${d}`));
+                use = (d, src) => sum(k => cloudVal(`${item.id}_${k}_${d}`, src));
                 entered = sum(k => data[`${item.id}_${k}_${dIdx}`]);
                 if (entered === null) return out;
             } else {
                 const key = d => item.type === 'time_oc' ? `${item.id}_e_${d}` : `${item.id}_${d}`;
-                const before = d => item.type === 'time_oc' ? cloudVal(`${item.id}_s_${d}`) : cloudVal(d === 0 ? `${item.id}_prev` : key(d - 1));
-                use = d => { const a = num(before(d)), b = num(cloudVal(key(d))); return a === null || b === null ? null : b - a; };
+                const before = (d, src) => item.type === 'time_oc' ? cloudVal(`${item.id}_s_${d}`, src) : cloudVal(d === 0 ? `${item.id}_prev` : key(d - 1), src);
+                use = (d, src) => { const a = num(before(d, src)), b = num(cloudVal(key(d), src)); return a === null || b === null ? null : b - a; };
                 prev = num(before(dIdx));
                 const val = num(String(data[key(dIdx)]).replace(/^'/, ''));
                 if (prev === null || val === null) return out;
@@ -517,6 +529,8 @@
             }
             const past = [];
             for (let d = dIdx - 1; d >= 0 && past.length < 10; d--) { const u = use(d); if (u !== null && u >= 0) past.push(u); }
+            const [y, m] = currentQueryMonth.split('-').map(Number);
+            for (let d = new Date(y, m - 1, 0).getDate() - 1; d >= 0 && past.length < 10; d--) { const u = use(d, prevMonthData); if (u !== null && u >= 0) past.push(u); }
             if (past.length < 3) return out;
             const mid = median(past), R = FIELD_CHECK[item.id] || FIELD_CHECK.default;
             if (mid > 0 && (entered > mid * R.high || entered < mid * R.low)) {
