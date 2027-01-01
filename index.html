@@ -178,7 +178,7 @@
             { id: 'soft_ab', label: '小支軟水A/B', type: 'dual' },
             { id: 'meng', label: '錳砂', type: 'normal' }
         ];
-        const bCols = ["ICC平燙機用量", "TF-30K用量", "TB-30K用量", "TB-60K用量", "TB-80K用量", "撐開機用量"];
+        const bCols = ["ICC平燙機用量", "TF-30K用量", "TB-60K用量", "TB-80K用量", "撐開機用量"];
 
         // ==================== 異常警示 ====================
         // 門檻要調整，改這裡的數字就好
@@ -200,7 +200,7 @@
             totalPieces: { low: 0.75, high: 1.35 },  // 全部機台合計
             lowPieces: 15000, lowRelax: 1.1     // 件數少於 15,000 時，瓦斯和鍋爐門檻放寬 10%
         };
-        // 件數要全部填齊才判斷；TB-30K 是新機台，有填才加進去
+        // 件數要全部填齊才判斷
         const REQUIRED_MACHINES = ['ICC平燙機用量', 'TF-30K用量', 'TB-60K用量', 'TB-80K用量', '撐開機用量'];
         // 現場填報：用量低於平常 low 倍或高於 high 倍時，送出前再問一次
         const FIELD_CHECK = { default: { low: 0.5, high: 1.6 }, water_l: { low: 0, high: 2.5 }, boiler1: { low: 0.4, high: 2 } };
