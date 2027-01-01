@@ -49,6 +49,30 @@
         body.capturing table.fixed-table th { position: static !important; }
         body.capturing table.master-table th, body.capturing table.master-table td.col-date { position: static !important; }
 
+        .alert-yellow { background-color: #FEF3C7 !important; color: #92400E !important; }
+        .alert-red { background-color: #FEE2E2 !important; color: #991B1B !important; }
+        td.alert-yellow, td.alert-red { cursor: pointer; }
+        .alert-tag { display: block; font-size: 11px; line-height: 1.3; font-weight: 700; }
+        .alert-pill { display: inline-block; flex: none; font-size: 13px; font-weight: 700; padding: 3px 10px; border-radius: 6px; }
+        #alertSummary { display: none; border: 1px solid #cbd5e1; border-radius: 8px; padding: 12px 14px; margin-bottom: 14px; }
+        .alert-line { display: flex; gap: 8px; align-items: baseline; margin: 6px 0; line-height: 1.5; text-align: left; }
+        .alert-days { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 10px; padding-top: 10px; border-top: 1px solid #e2e8f0; }
+        .alert-days button { min-height: 32px; flex: none; }
+        .alert-days span { flex: none; }
+        @media (max-width: 640px) { .alert-days { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 6px; } }
+        .ask-back { position: fixed; inset: 0; z-index: 9000; background: rgba(0,0,0,0.55); display: flex; align-items: center; justify-content: center; padding: 16px; }
+        .ask-box { background: #fff; border-radius: 12px; padding: 20px; width: 100%; max-width: 420px; max-height: 85vh; overflow: auto; }
+        .ask-title { font-size: 20px; font-weight: 800; color: #1f2937; margin-bottom: 10px; }
+        .ask-text { font-size: 17px; line-height: 1.6; margin-bottom: 8px; }
+        .ask-buttons { display: flex; flex-direction: column; gap: 8px; margin-top: 16px; }
+        .ask-buttons button { padding: 13px; border-radius: 8px; font-size: 17px; font-weight: 700; }
+        .ask-main { background: #2563eb; color: #fff; }
+        .ask-main:disabled { background: #cbd5e1; color: #475569; }
+        .sign-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 12px 0 6px; font-weight: 700; }
+        .sign-clear { color: #1d4ed8; font-weight: 700; padding: 8px 4px; }
+        .sign-pad { display: block; width: 100%; height: 170px; border: 2px solid #64748b; border-radius: 8px; background: #fff; touch-action: none; }
+        .ask-sub { background: #fff; color: #374151; border: 1px solid #9ca3af; }
+
         @media print {
             body { background-color: white; }
             nav, #mainContainer, #toast-container { display: none !important; }
@@ -57,6 +81,17 @@
             #qrPrintArea { border: none !important; background: white !important; overflow: visible !important; display: grid !important; grid-template-columns: repeat(3, 1fr) !important; gap: 20px; }
             .print-hide { display: none !important; }
             #qrPrintArea > div { page-break-inside: avoid; border: 2px dashed #ccc; }
+        }
+        /* 標題和按鈕：放得下同一排，放不下按鈕整排移到標題下面 */
+        .tab-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px 24px; margin-bottom: 16px; }
+        .tab-head h2 { white-space: nowrap; }
+        .tab-actions { display: flex; gap: 8px; }
+        .tab-actions button { white-space: nowrap; justify-content: center; }
+        @media (max-width: 640px) {
+            .tab-head h2 { font-size: 16px; white-space: normal; }
+            .tab-actions { display: grid; grid-template-columns: 1fr 1fr; width: 100%; }
+            .tab-actions button { padding-left: 8px; padding-right: 8px; }
+            .tab-actions button:first-child:nth-last-child(3) { grid-column: 1 / -1; }
         }
     </style>
 </head>
@@ -141,9 +176,424 @@
             { id: 'water_s', label: '小支自來水', type: 'normal' },
             { id: 'soft_a', label: '大支軟水A', type: 'normal' },
             { id: 'soft_ab', label: '小支軟水A/B', type: 'dual' },
-            { id: 'meng', label: '猛砂', type: 'normal' }
+            { id: 'meng', label: '錳砂', type: 'normal' }
         ];
-        const bCols = ["ICC平燙機用量", "TF-30K用量", "TB-60K用量", "TB-80K用量", "撐開機用量"];
+        const bCols = ["ICC平燙機用量", "TF-30K用量", "TB-30K用量", "TB-60K用量", "TB-80K用量", "撐開機用量"];
+
+        // ==================== 異常警示 ====================
+        // 門檻要調整，改這裡的數字就好
+        const ALERT_RULES = {
+            peak: { // 週日、週一
+                name: '週日、一',
+                gas: { yellow: 61, red: 66 }, boiler: { yellow: 0.83 },
+                soft_a: { min: 9.5, max: 13.5 }, meng: { yellow: 15.0 }
+            },
+            normal: { // 週二～週六
+                name: '週二～六',
+                gas: { yellow: 69, red: 73 }, boiler: { yellow: 0.93 },
+                soft_a: { min: 9.0, max: 15.5 }, meng: { yellow: 15.8 }
+            },
+            water_l: { yellow: 25, red: 35 },   // 大支自來水，每天
+            soft_ab: { min: 3, max: 18 },       // 小支軟水A/B，每天
+            // 產能：和前 8 個同類型的日子比（週日、一比週日、一，其他天比其他天）
+            pieces: { low: 0.65, high: 1.5 },        // 單一機台
+            totalPieces: { low: 0.75, high: 1.35 },  // 全部機台合計
+            lowPieces: 15000, lowRelax: 1.1     // 件數少於 15,000 時，瓦斯和鍋爐門檻放寬 10%
+        };
+        // 件數要全部填齊才判斷；TB-30K 是新機台，有填才加進去
+        const REQUIRED_MACHINES = ['ICC平燙機用量', 'TF-30K用量', 'TB-60K用量', 'TB-80K用量', '撐開機用量'];
+        // 現場填報：用量低於平常 low 倍或高於 high 倍時，送出前再問一次
+        const FIELD_CHECK = { default: { low: 0.5, high: 1.6 }, water_l: { low: 0, high: 2.5 }, boiler1: { low: 0.4, high: 2 } };
+
+        let monthAlerts = {};
+        let prevMonthData = {}; // 上個月的件數，月初要拿來比較
+        const alertCols = [
+            ...items.map(i => ({ id: i.id, label: i.label })),
+            ...bCols.map(c => ({ id: 'p_' + c, label: c.replace('用量', '件數') })),
+            { id: 'p_total', label: '總件數' }
+        ];
+
+        function parsePieces(v) {
+            if (v === undefined || v === null) return null;
+            const s = String(v).trim();
+            if (s === '' || s === '-') return null;
+            const icc = s.match(/平:([\d.]+)[\s\S]*枕:([\d.]+)/);
+            if (icc) return Number(icc[1]) + Number(icc[2]);
+            const n = Number(s);
+            return Number.isFinite(n) ? n : null;
+        }
+
+        function getDayPieces(dIdx) {
+            let total = 0; const missing = [];
+            bCols.forEach(col => {
+                const n = parsePieces(originalCloudData[`B_${col}_${dIdx}`]);
+                if (n !== null) total += n;
+                else if (REQUIRED_MACHINES.includes(col)) missing.push(col.replace('用量', ''));
+            });
+            return { total, missing };
+        }
+
+        // 讀上個月的件數，讀完重算一次；只讀已經有資料的月份
+        async function loadPrevMonth() {
+            const month = currentQueryMonth, now = new Date();
+            const [y, m] = month.split('-').map(Number);
+            const ym = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
+            const prev = ym(new Date(y, m - 2, 1));
+            prevMonthData = {};
+            if (prev < '2026-09' || prev > ym(now)) return;
+            try {
+                const data = await (await fetch(`${SCRIPT_URL}?month=${prev}`)).json();
+                if (currentQueryMonth !== month) return; // 已經換到別的月份
+                prevMonthData = data;
+                calcMasterTable();
+            } catch (e) { } // 讀不到就只用本月資料比較
+        }
+
+        const isPeak = (y, m, day) => new Date(y, m - 1, day).getDay() <= 1;
+
+        // 某一天某機台的件數；col = null 是全部機台合計，沒填齊就是 null
+        function piecesOn(source, col, d) {
+            if (col) return parsePieces(source[`B_${col}_${d}`]);
+            let total = 0;
+            for (const c of bCols) {
+                const n = parsePieces(source[`B_${c}_${d}`]);
+                if (n === null && REQUIRED_MACHINES.includes(c)) return null;
+                total += n || 0;
+            }
+            return total;
+        }
+
+        // 前 8 個同類型日子的中間值；不到 4 天就不比較
+        function usualPieces(col, dIdx) {
+            const [y, m] = currentQueryMonth.split('-').map(Number), peak = isPeak(y, m, dIdx + 1), list = [];
+            for (let d = dIdx - 1; d >= 0 && list.length < 8; d--) {
+                if (isPeak(y, m, d + 1) !== peak) continue;
+                const n = piecesOn(originalCloudData, col, d); if (n !== null) list.push(n);
+            }
+            for (let d = new Date(y, m - 1, 0).getDate() - 1; d >= 0 && list.length < 8; d--) {
+                if (isPeak(y, m - 1, d + 1) !== peak) continue;
+                const n = piecesOn(prevMonthData, col, d); if (n !== null) list.push(n);
+            }
+            return list.length < 4 ? null : median(list);
+        }
+
+        function getBoilerMins(id, dIdx) {
+            const val = k => timeToMins(document.getElementById(`${id}_${k}_${dIdx}`)?.value);
+            if (id === 'boiler1') {
+                const s = val('s'), e = val('e');
+                return s === null || e === null ? null : e - s;
+            }
+            const parts = ['low', 'mid', 'high'].map(val);
+            return parts.includes(null) ? null : parts.reduce((a, b) => a + b, 0);
+        }
+
+        function getTankTotal(dIdx) {
+            const v = key => document.getElementById(`soft_ab_${key}`)?.value || '';
+            const use = s => getTankUsage(v(`${s}_${dIdx}`), v(`${s}_${dIdx + 1}`), v(`swap_${s}_${dIdx + 1}`));
+            const a = use('a'), b = use('b');
+            return a === null || b === null ? null : Math.round((a + b) * 100) / 100;
+        }
+
+        // 算一天的警示，回傳 { hasData, missing, pieces, alerts: { 設備id: { level, text } } }
+        function evaluateDay(dIdx) {
+            const [y, m] = currentQueryMonth.split('-').map(Number);
+            const wday = new Date(y, m - 1, dIdx + 1).getDay();
+            const rule = wday <= 1 ? ALERT_RULES.peak : ALERT_RULES.normal;
+            const alerts = {};
+            const add = (id, level, text) => {
+                if (!alerts[id] || (level === 'red' && alerts[id].level !== 'red')) alerts[id] = { level, text };
+            };
+
+            const use = {};
+            ['gas1', 'gas2', 'water_l', 'water_s', 'soft_a', 'meng'].forEach(id => { use[id] = getRawUsage(id, dIdx, false); });
+            use.boiler1 = getBoilerMins('boiler1', dIdx);
+            use.boiler2 = getBoilerMins('boiler2', dIdx);
+            use.soft_ab = getTankTotal(dIdx);
+
+            // 讀數比前一天小：一定有問題，不再拿去算每千件
+            Object.keys(use).forEach(id => {
+                if (use[id] !== null && use[id] < 0) { add(id, 'red', '讀數比前一次小，可能抄錯'); use[id] = null; }
+            });
+
+            const w = use.water_l, W = ALERT_RULES.water_l;
+            if (w !== null && w > W.red) add('water_l', 'red', `用了 ${+w.toFixed(2)}，超過 ${W.red}`);
+            else if (w !== null && w > W.yellow) add('water_l', 'yellow', `用了 ${+w.toFixed(2)}，超過 ${W.yellow}`);
+
+            const ab = use.soft_ab, T = ALERT_RULES.soft_ab;
+            if (ab !== null && ab < T.min) add('soft_ab', 'yellow', `用了 ${ab} 升，低於 ${T.min}，請確認有沒有漏抄`);
+            if (ab !== null && ab > T.max) add('soft_ab', 'yellow', `用了 ${ab} 升，超過 ${T.max}，請確認逆洗數有沒有多填`);
+
+            const { total, missing } = getDayPieces(dIdx);
+            if (missing.length === 0 && total > 0) {
+                const k = total / 1000;
+                const relax = total < ALERT_RULES.lowPieces ? ALERT_RULES.lowRelax : 1;
+                if (use.gas1 !== null && use.gas2 !== null) {
+                    const g = (use.gas1 + use.gas2) / k, gy = rule.gas.yellow * relax, gr = rule.gas.red * relax;
+                    const level = g > gr ? 'red' : g > gy ? 'yellow' : '';
+                    if (level) ['gas1', 'gas2'].forEach(id => add(id, level, `兩支瓦斯合計，每千件 ${g.toFixed(1)}，超過 ${(level === 'red' ? gr : gy).toFixed(1)}`));
+                }
+                if (use.boiler1 !== null && use.boiler2 !== null) {
+                    const b = (use.boiler1 + use.boiler2) / 60 / k, by = rule.boiler.yellow * relax;
+                    if (b > by) ['boiler1', 'boiler2'].forEach(id => add(id, 'yellow', `兩台鍋爐合計，每千件 ${b.toFixed(2)} 小時，超過 ${by.toFixed(2)}`));
+                }
+                if (use.soft_a !== null) {
+                    const s = use.soft_a / k, r = rule.soft_a;
+                    if (s < r.min) add('soft_a', 'yellow', `每千件 ${s.toFixed(1)}，低於 ${r.min}，請確認讀數`);
+                    if (s > r.max) add('soft_a', 'yellow', `每千件 ${s.toFixed(1)}，超過 ${r.max}`);
+                }
+                if (use.meng !== null) {
+                    const g = use.meng / k;
+                    if (g > rule.meng.yellow) add('meng', 'yellow', `每千件 ${g.toFixed(1)}，超過 ${rule.meng.yellow}`);
+                }
+            }
+            // 產能
+            [...bCols, null].forEach(col => {
+                const n = piecesOn(originalCloudData, col, dIdx), usual = n === null ? null : usualPieces(col, dIdx);
+                if (!usual) return;
+                const r = n / usual, lim = col ? ALERT_RULES.pieces : ALERT_RULES.totalPieces;
+                if (r >= lim.low && r <= lim.high) return;
+                const diff = Math.round(Math.abs(r - 1) * 100);
+                add('p_' + (col || 'total'), 'yellow', `${n.toLocaleString()} 件，平常大約 ${Math.round(usual).toLocaleString()} 件，${r < 1 ? '少' : '多'}了 ${diff}%`);
+            });
+            const hasData = total > 0 || Object.values(use).some(v => v !== null) || Object.keys(alerts).length > 0;
+            return { hasData, missing, pieces: total, alerts };
+        }
+
+        function dayAlertLines(dIdx) {
+            // 瓦斯1/2、鍋爐1/2 原因相同時合併成一行
+            const lines = [];
+            alertCols.forEach(item => {
+                const a = monthAlerts[dIdx].alerts[item.id];
+                if (!a) return;
+                const same = lines.find(l => l.text === a.text && a.text.includes('合計'));
+                if (same) same.label += '、' + item.label; else lines.push({ label: item.label, level: a.level, text: a.text });
+            });
+            return lines.sort((x, y) => (x.level === 'red' ? 0 : 1) - (y.level === 'red' ? 0 : 1));
+        }
+
+        function applyAlerts() {
+            monthAlerts = {};
+            const body = document.getElementById('masterTableBody');
+            for (let d = 0; d < daysInMonth; d++) {
+                const day = monthAlerts[d] = evaluateDay(d);
+                const row = body.querySelector(`tr[data-date-idx="${d}"]`);
+                alertCols.forEach((item, i) => {
+                    const a = day.alerts[item.id];
+                    if (!a || !row) return;
+                    const td = row.children[i + 1];
+                    td.classList.add(a.level === 'red' ? 'alert-red' : 'alert-yellow');
+                    const tag = document.createElement('span');
+                    tag.className = 'alert-tag'; tag.textContent = a.level === 'red' ? '要處理' : '注意';
+                    td.appendChild(tag);
+                    td.title = a.text;
+                    td.onclick = () => showDayAlerts(d);
+                });
+            }
+            renderAlertSummary();
+        }
+
+        function alertLineEl(l) {
+            const div = document.createElement('div'); div.className = 'alert-line';
+            const tag = document.createElement('span');
+            tag.className = 'alert-pill ' + (l.level === 'red' ? 'alert-red' : 'alert-yellow');
+            tag.textContent = l.level === 'red' ? '要處理' : '注意';
+            const text = document.createElement('span');
+            const b = document.createElement('b'); b.textContent = l.label + '：';
+            text.append(b, l.text);
+            div.append(tag, text);
+            return div;
+        }
+
+        function renderAlertSummary() {
+            const box = document.getElementById('alertSummary');
+            box.innerHTML = '';
+            const withData = Object.keys(monthAlerts).map(Number).filter(d => monthAlerts[d].hasData);
+            if (withData.length === 0) { box.style.display = 'none'; return; }
+            box.style.display = 'block';
+            const last = Math.max(...withData), day = monthAlerts[last], lines = dayAlertLines(last);
+
+            const title = document.createElement('div'); title.className = 'font-bold text-gray-800 mb-2';
+            title.textContent = `${dates[last]} 異常提醒`;
+            box.appendChild(title);
+            if (lines.length) lines.forEach(l => box.appendChild(alertLineEl(l)));
+            else if (!day.missing.length) { const p = document.createElement('div'); p.textContent = '沒有異常。'; box.appendChild(p); }
+            if (day.missing.length) {
+                const p = document.createElement('div'); p.className = 'text-sm text-gray-600 mt-1';
+                p.textContent = `件數還沒填齊（${day.missing.join('、')}），每千件用量和總件數先不判斷。`;
+                box.appendChild(p);
+            }
+
+            const flagged = withData.filter(d => d !== last && Object.keys(monthAlerts[d].alerts).length);
+            if (flagged.length) {
+                const wrap = document.createElement('div'); wrap.className = 'alert-days';
+                const cap = document.createElement('span'); cap.className = 'text-sm text-gray-600';
+                cap.textContent = `這個月還有 ${flagged.length} 天：`;
+                wrap.appendChild(cap);
+                flagged.reverse().forEach(d => {
+                    const red = Object.values(monthAlerts[d].alerts).some(a => a.level === 'red');
+                    const btn = document.createElement('button'); btn.type = 'button';
+                    btn.className = 'alert-pill ' + (red ? 'alert-red' : 'alert-yellow');
+                    btn.textContent = `${currentMonth}/${d + 1}`;
+                    btn.onclick = () => showDayAlerts(d);
+                    wrap.appendChild(btn);
+                });
+                box.appendChild(wrap);
+            }
+        }
+
+        function showDayAlerts(d) {
+            askDialog(`${dates[d]}`, dayAlertLines(d).map(alertLineEl), [{ text: '關閉', value: false }]);
+        }
+
+        // 小視窗：按下按鈕後回傳 value
+        function askDialog(titleText, nodes, buttons) {
+            return new Promise(resolve => {
+                const back = document.createElement('div'); back.className = 'ask-back';
+                const box = document.createElement('div'); box.className = 'ask-box';
+                box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true');
+                const h = document.createElement('div'); h.className = 'ask-title'; h.textContent = titleText;
+                box.appendChild(h); nodes.forEach(n => box.appendChild(n));
+                const row = document.createElement('div'); row.className = 'ask-buttons';
+                const close = v => { back.remove(); resolve(v); };
+                buttons.forEach((b, i) => {
+                    const el = document.createElement('button'); el.type = 'button'; el.textContent = b.text;
+                    el.className = i === 0 ? 'ask-main' : 'ask-sub';
+                    el.onclick = () => close(b.value); row.appendChild(el);
+                });
+                back.onclick = e => { if (e.target === back) close(false); };
+                box.appendChild(row); back.appendChild(box); document.body.appendChild(back);
+                row.firstChild.focus();
+            });
+        }
+
+        // ---------- 現場填報：送出前檢查 ----------
+        let fieldDataReady = Promise.resolve();
+        function loadFieldData() {
+            fieldDataReady = fetch(`${SCRIPT_URL}?month=${currentQueryMonth}`).then(r => r.json()).then(data => {
+                originalCloudData = {};
+                for (const key in data) originalCloudData[key] = String(data[key]);
+            }).catch(() => { });
+        }
+        const cloudVal = key => {
+            const v = originalCloudData[key];
+            return v === undefined || v.trim() === '' ? null : v.replace(/^'/, '');
+        };
+        function median(list) { const a = [...list].sort((x, y) => x - y); const k = a.length >> 1; return a.length % 2 ? a[k] : (a[k - 1] + a[k]) / 2; }
+
+        // 回傳提醒文字；沒問題回傳空陣列
+        function fieldWarnings(item, dIdx, data) {
+            const out = [];
+            if (item.type === 'dual') {
+                const now = k => data[`soft_ab_${k}_${dIdx}`] ?? '';
+                const use = s => getTankUsage(cloudVal(`soft_ab_${s}_${dIdx - 1}`) ?? '', now(s), now('swap_' + s));
+                const a = use('a'), b = use('b'), T = ALERT_RULES.soft_ab;
+                if (a === null || b === null) return out;
+                const sum = Math.round((a + b) * 100) / 100;
+                if (sum > T.max) out.push(`這次用量算出來是 ${sum} 升，平常不會超過 ${T.max}。逆洗數是不是多填了？`);
+                if (sum < T.min) out.push(`這次用量算出來只有 ${sum} 升，平常不會低於 ${T.min}。剩餘量有沒有抄錯？`);
+                return out;
+            }
+            const isTime = item.type === 'time_oc' || item.type === 'time_3';
+            const num = s => s === null || s === undefined ? null : isTime ? timeToMins(String(s)) : Number(s);
+            const fmt = n => isTime ? minsToTime(n) : String(+n.toFixed(2));
+            let use, prev = null, entered = null;
+            if (item.type === 'time_3') {
+                const sum = get => { const p = ['low', 'mid', 'high'].map(k => num(get(k))); return p.includes(null) ? null : p.reduce((a, b) => a + b, 0); };
+                use = d => sum(k => cloudVal(`${item.id}_${k}_${d}`));
+                entered = sum(k => data[`${item.id}_${k}_${dIdx}`]);
+                if (entered === null) return out;
+            } else {
+                const key = d => item.type === 'time_oc' ? `${item.id}_e_${d}` : `${item.id}_${d}`;
+                const before = d => item.type === 'time_oc' ? cloudVal(`${item.id}_s_${d}`) : cloudVal(d === 0 ? `${item.id}_prev` : key(d - 1));
+                use = d => { const a = num(before(d)), b = num(cloudVal(key(d))); return a === null || b === null ? null : b - a; };
+                prev = num(before(dIdx));
+                const val = num(String(data[key(dIdx)]).replace(/^'/, ''));
+                if (prev === null || val === null) return out;
+                entered = val - prev;
+                if (entered < 0) {
+                    out.push(`前一次是 ${fmt(prev)}，你填的是 ${fmt(val)}，比前一次小。`);
+                    return out;
+                }
+            }
+            const past = [];
+            for (let d = dIdx - 1; d >= 0 && past.length < 10; d--) { const u = use(d); if (u !== null && u >= 0) past.push(u); }
+            if (past.length < 3) return out;
+            const mid = median(past), R = FIELD_CHECK[item.id] || FIELD_CHECK.default;
+            if (mid > 0 && (entered > mid * R.high || entered < mid * R.low)) {
+                out.push(`這天用量算出來是 ${fmt(entered)}，平常大約 ${fmt(mid)}，差很多。`);
+                if (prev !== null) out.push(`前一次的讀數是 ${fmt(prev)}。`);
+            }
+            return out;
+        }
+
+        // 沒問題回傳 {}；要簽名的回傳 { sign }；填表人選「回去改」回傳 null
+        async function confirmFieldData(item, dIdx, data) {
+            await Promise.race([fieldDataReady, new Promise(r => setTimeout(r, 6000))]);
+            const warnings = fieldWarnings(item, dIdx, data);
+            if (!warnings.length) return {};
+            const image = await signDialog(warnings);
+            if (!image) return null;
+            return { sign: { item: item.label, date: `${currentQueryMonth.slice(0, 4)}/${dates[dIdx]}`, value: describeEntry(item, dIdx, data), reason: warnings.join(' '), image } };
+        }
+
+        function describeEntry(item, dIdx, data) {
+            const names = { low: '低', mid: '中', high: '高', a: 'A桶', b: 'B桶', swap_a: 'A逆洗', swap_b: 'B逆洗' };
+            const list = Object.entries(names)
+                .filter(([k]) => data[`${item.id}_${k}_${dIdx}`] !== undefined)
+                .map(([k, n]) => `${n} ${String(data[`${item.id}_${k}_${dIdx}`]).replace(/^'/, '')}`);
+            if (list.length) return list.join('、');
+            return String(data[item.type === 'time_oc' ? `${item.id}_e_${dIdx}` : `${item.id}_${dIdx}`]).replace(/^'/, '');
+        }
+
+        // 簽名視窗：簽完按確認回傳圖片，按「回去改」回傳 null
+        function signDialog(warnings) {
+            return new Promise(resolve => {
+                const back = document.createElement('div'); back.className = 'ask-back';
+                back.innerHTML = `<div class="ask-box" role="dialog" aria-modal="true" aria-label="請確認數字">
+                    <div class="ask-title">這個數字有沒有填錯？</div>
+                    <div class="sign-reasons"></div>
+                    <div class="sign-head"><span>確定沒錯，請在下面簽名</span><button type="button" class="sign-clear">清除重簽</button></div>
+                    <canvas class="sign-pad"></canvas>
+                    <div class="ask-buttons">
+                        <button type="button" class="ask-main sign-ok" disabled>簽好了，確認送出</button>
+                        <button type="button" class="ask-sub sign-back">填錯了，回去改</button>
+                    </div></div>`;
+                const $ = c => back.querySelector(c);
+                warnings.forEach(t => { const p = document.createElement('p'); p.className = 'ask-text'; p.textContent = t; $('.sign-reasons').appendChild(p); });
+                document.body.appendChild(back);
+
+                const pad = $('.sign-pad'), ctx = pad.getContext('2d'), ok = $('.sign-ok');
+                const scale = Math.max(1, window.devicePixelRatio || 1);
+                pad.width = pad.clientWidth * scale; pad.height = pad.clientHeight * scale;
+                let last = null, ink = 0;
+                const clear = () => {
+                    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, pad.width, pad.height);
+                    ctx.setTransform(scale, 0, 0, scale, 0, 0);
+                    ctx.lineWidth = 3; ctx.lineCap = ctx.lineJoin = 'round'; ctx.strokeStyle = '#111827';
+                    ink = 0; ok.disabled = true;
+                };
+                clear();
+                const at = e => { const r = pad.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+                pad.onpointerdown = e => { e.preventDefault(); last = at(e); try { pad.setPointerCapture(e.pointerId); } catch (err) { } };
+                pad.onpointermove = e => {
+                    if (!last) return;
+                    const p = at(e);
+                    ctx.beginPath(); ctx.moveTo(last.x, last.y); ctx.lineTo(p.x, p.y); ctx.stroke();
+                    ink += Math.hypot(p.x - last.x, p.y - last.y); last = p;
+                    if (ink > 80) ok.disabled = false; // 只點一下不算簽名
+                };
+                pad.onpointerup = pad.onpointercancel = () => { last = null; };
+                $('.sign-clear').onclick = clear;
+                const close = v => { back.remove(); resolve(v); };
+                $('.sign-back').onclick = () => close(null);
+                ok.onclick = () => {
+                    const out = document.createElement('canvas'); // 縮小再存
+                    out.width = 320; out.height = Math.round(320 * pad.height / pad.width);
+                    out.getContext('2d').drawImage(pad, 0, 0, out.width, out.height);
+                    close(out.toDataURL('image/png'));
+                };
+            });
+        }
 
         window.onload = () => {
             const today = new Date();
@@ -205,6 +655,7 @@
 
         function loadTargetMonth(yyyyMM) {
             if(!yyyyMM) return;
+            originalCloudData = {}; prevMonthData = {};
             initCalendar(yyyyMM);
             fetchDataFromCloud(); 
         }
@@ -230,6 +681,7 @@
             if (!str || str.toString().trim() === '') return str;
             let cleanStr = str.toString().trim();
             if (cleanStr.startsWith("'")) cleanStr = cleanStr.substring(1);
+            cleanStr = cleanStr.replace(/：/g, ':');
             if (cleanStr.includes('.')) cleanStr = cleanStr.replace('.', ':');
             if (!cleanStr.includes(':')) return cleanStr;
             const parts = cleanStr.split(':');
@@ -281,6 +733,7 @@
                     }
                 }
                 calcMasterTable();
+                loadPrevMonth();
                 showToast(`✅ ${titleText} 雲端資料同步完成！`, 'success');
             } catch (error) {
                 showToast('❌ 讀取雲端資料失敗，請確認網路設定。', 'error');
@@ -304,9 +757,12 @@
             document.querySelectorAll('input.cell-input').forEach(input => {
                 if (input.value.trim() !== '' && !input.value.includes('跑位')) {
                     let v = input.value.trim();
-                    if (v.includes(':') && !v.startsWith("'")) v = "'" + v;
                     const dataId = input.getAttribute('data-id');
-                    if (originalCloudData[dataId] !== v) data[dataId] = v;
+                    // 和雲端比對時不管開頭的 '、全形冒號和補上的秒數，真的有改才送出
+                    const plain = x => String(x ?? '').trim().replace(/^'/, '').replace(/：/g, ':').replace(/^(\d+:\d{2}):00$/, '$1');
+                    if (plain(originalCloudData[dataId]) === plain(v)) return;
+                    if (/[:：]/.test(v)) v = "'" + plain(v);
+                    data[dataId] = v;
                 }
             });
             if (Object.keys(data).length === 0) {
@@ -366,6 +822,7 @@
             }
             else { container.innerHTML = `<label class="block text-sm font-bold text-gray-700 mb-1">📝 輸入當日讀數:</label><input type="number" step="0.01" id="fieldVal" class="w-full p-3.5 text-center text-2xl font-black border-2 border-blue-400 rounded-lg focus:outline-none focus:border-blue-600 bg-blue-50/30">`; }
             document.getElementById('fieldWorkerView').style.display = 'flex';
+            loadFieldData();
         }
 
         async function submitFieldData() {
@@ -405,12 +862,18 @@
             dataToSubmit['meta_month'] = currentQueryMonth;
 
             const btn = document.getElementById('fieldSubmitBtn');
+            btn.disabled = true; btn.innerText = '檢查中...';
+            const checked = await confirmFieldData(item, dateIdx, dataToSubmit);
+            if (checked && checked.sign) dataToSubmit._sign = checked.sign;
+            if (!checked) { btn.disabled = false; btn.innerText = '✅ 確認送出寫入'; return; }
             btn.disabled = true; btn.innerText = '⏳ 雲端傳輸中...'; btn.classList.replace('bg-blue-600', 'bg-gray-500');
             try {
                 const response = await fetch(SCRIPT_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(dataToSubmit) });
                 const result = await response.json();
                 if (result.status === 'success') {
                     showToast(`✅ 數據已成功寫入！`, 'success');
+                    delete dataToSubmit._sign;
+                    for (const key in dataToSubmit) originalCloudData[key] = String(dataToSubmit[key]);
                     if (item.type === 'time_oc') document.getElementById('fieldVal_e').value = '';
                     else if (item.type === 'time_3') { document.getElementById('fieldVal_low').value = ''; document.getElementById('fieldVal_mid').value = ''; document.getElementById('fieldVal_high').value = ''; }
                     else if (item.type === 'dual') { document.getElementById('fieldVal_a').value = ''; document.getElementById('fieldVal_b').value = ''; document.getElementById('fieldSwap_a').value = ''; document.getElementById('fieldSwap_b').value = ''; }
@@ -429,19 +892,21 @@
             let thHtml = '<th class="col-date">日期</th>';
             items.forEach(item => { thHtml += `<th class="col-std">${item.label}用量</th>`; });
             bCols.forEach(col => { thHtml += `<th class="col-std">${col}</th>`; }); 
+            thHtml += '<th class="col-std">總件數</th>';
 
             tabsContainer.innerHTML += `<button onclick="switchTab('tab-master')" id="btn-tab-master" class="nav-tab active">📊 ${currentMonth}/1-${currentMonth}/${daysInMonth} 用量總表</button>`;
 
             contentContainer.innerHTML += `
                 <div id="tab-master" class="tab-content active bg-white p-4 rounded-b-lg rounded-tr-lg shadow-sm border border-gray-200 border-t-0">
-                    <div class="flex flex-col md:flex-row justify-between items-center mb-4 gap-4">
+                    <div class="tab-head">
                         <h2 class="text-xl font-bold text-gray-700">📅 ${titleText}設備用量總結算表</h2>
-                        <div class="flex flex-wrap gap-2 print-hide">
+                        <div class="tab-actions print-hide">
                             <button onclick="syncDataToCloud()" id="saveBtn" class="px-4 py-2 bg-green-500 hover:bg-green-600 text-white rounded-lg shadow text-sm font-medium flex items-center gap-1">☁️ 儲存至試算表</button>
                             <button onclick="openQrModal()" class="px-4 py-2 bg-yellow-500 hover:bg-yellow-600 text-white rounded-lg shadow text-sm font-medium flex items-center gap-1">🖨 列印 QR Code</button>
                             <button onclick="takeScreenshot()" class="px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white rounded-lg shadow text-sm font-medium flex items-center gap-1">📸 截圖分享 (10天)</button>
                         </div>
                     </div>
+                    <div id="alertSummary"></div>
                     <div class="table-container mb-6" id="masterTableContainer">
                         <table class="master-table" id="masterTable"><thead><tr>${thHtml}</tr></thead><tbody id="masterTableBody"></tbody></table>
                     </div>
@@ -484,7 +949,7 @@
                     let topRow = `<tr class="bg-amber-50"><td class="font-bold text-amber-800 text-sm border-r border-amber-200">🔄 上月底讀數</td><td><input type="number" step="0.01" class="cell-input border-amber-400 bg-white" id="${item.id}_prev" data-id="${item.id}_prev" oninput="calcMasterTable()"></td><td class="text-gray-400">-</td></tr>`;
                     tableBody = topRow + dates.map((dateStr, dIdx) => `<tr data-date-idx="${dIdx}"><td class="font-semibold bg-gray-50">${dateStr}</td><td><input type="number" step="0.01" class="cell-input" id="${item.id}_${dIdx}" data-id="${item.id}_${dIdx}" oninput="calcMasterTable()"></td><td id="usage_${item.id}_${dIdx}" class="font-bold text-blue-600 bg-blue-50/50">-</td></tr>`).join('');
                 }
-                contentContainer.innerHTML += `<div id="${tabId}" class="tab-content bg-white p-4 rounded-b-lg rounded-tr-lg shadow-sm border border-gray-200 border-t-0"><div class="flex flex-col md:flex-row justify-between items-center mb-4 gap-4"><h2 class="text-xl font-bold text-blue-800">📌 ${item.id === 'gas1' ? '瓦斯1 / 瓦斯2' : item.id === 'water_l' ? '大支自來水 / 小支自來水' : item.id === 'soft_a' ? '大支軟水 / 錳砂' : item.label} - 每日度數紀錄</h2><div class="flex flex-wrap gap-2 print-hide"><button onclick="syncDataToCloud()" class="px-4 py-2 bg-green-500 hover:bg-green-600 text-white rounded-lg shadow text-sm font-medium flex items-center gap-1">☁ 儲存至雲端</button><button onclick="takeScreenshot()" class="px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white rounded-lg shadow text-sm font-medium flex items-center gap-1">📸 截圖分享 (10天)</button></div></div><div class="table-container"><table class="fixed-table"><thead>${tableHead}</thead><tbody>${tableBody}</tbody></table></div></div>`;
+                contentContainer.innerHTML += `<div id="${tabId}" class="tab-content bg-white p-4 rounded-b-lg rounded-tr-lg shadow-sm border border-gray-200 border-t-0"><div class="tab-head"><h2 class="text-xl font-bold text-blue-800">📌 ${item.id === 'gas1' ? '瓦斯1 / 瓦斯2' : item.id === 'water_l' ? '大支自來水 / 小支自來水' : item.id === 'soft_a' ? '大支軟水 / 錳砂' : item.label} - 每日度數紀錄</h2><div class="tab-actions print-hide"><button onclick="syncDataToCloud()" class="px-4 py-2 bg-green-500 hover:bg-green-600 text-white rounded-lg shadow text-sm font-medium flex items-center gap-1">☁ 儲存至雲端</button><button onclick="takeScreenshot()" class="px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white rounded-lg shadow text-sm font-medium flex items-center gap-1">📸 截圖分享 (10天)</button></div></div><div class="table-container"><table class="fixed-table"><thead>${tableHead}</thead><tbody>${tableBody}</tbody></table></div></div>`;
             });
             calcMasterTable();
         }
@@ -600,9 +1065,11 @@
                     if (bVal === undefined || bVal === '') bVal = '-';
                     rowHtml += `<td class="col-std font-bold text-gray-700 bg-gray-50/40">${bVal}</td>`;
                 });
-                rowHtml += `</tr>`;
+                const dayTotal = piecesOn(originalCloudData, null, dIdx);
+                rowHtml += `<td class="col-std font-bold text-gray-700 bg-gray-50/40">${dayTotal === null ? '-' : dayTotal}</td></tr>`;
                 tbody.innerHTML += rowHtml;
             });
+            applyAlerts();
         }
 
         function showToast(message, type = 'success') {
@@ -634,6 +1101,9 @@
                 title.style.cssText = `font-size: 30px; line-height: 1.25; font-weight: 800; color: #1e3a8a; margin: 0 0 20px 4px; white-space: nowrap;`;
                 report.appendChild(title);
                 const table = sourceTable.cloneNode(true);
+                // 警示只在網頁上顯示，截圖不帶顏色和標籤
+                table.querySelectorAll('.alert-tag').forEach(el => el.remove());
+                table.querySelectorAll('.alert-yellow, .alert-red').forEach(el => el.classList.remove('alert-yellow', 'alert-red'));
                 table.querySelectorAll('tbody tr').forEach(row => {
                     const idx = parseInt(row.getAttribute('data-date-idx'), 10);
                     if (!Number.isNaN(idx) && (idx < startIdx || idx > todayIdx)) row.remove();
